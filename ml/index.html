@@ -54,8 +54,10 @@
             <h2>RLBalatro</h2>
             <p class="section-desc">
               A headless C++17 port of Balatro 1.0.1o verified action-by-action against the game's Lua code
-              in LuaJIT 2.0.5 (0 mismatches across 5,950+ runs and ~446,000 actions), paired with a
-              6-layer Transformer PPO policy trained for <strong>3.28B steps</strong> (13.56M games) on Gold Stake across all 15 decks.
+              in LuaJIT 2.0.5 (0 mismatches across 5,950+ runs and ~446,000 actions). The results below are from run
+              <strong>106o</strong>: an 8-layer, d384 Transformer PPO policy (16.4M parameters) trained in the AnteZero
+              Rust simulator for <strong>1.97B steps</strong> (7.26M games, 30,000 updates) on Gold Stake across all
+              15 decks, then evaluated greedily (always the most likely action) on every deck and stake.
             </p>
           </div>
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
@@ -70,33 +72,33 @@
               <p class="heatmap-subtitle">Scrub across training steps to update the Gold Stake stats, heatmap, and cards below.</p>
             </div>
             <div style="font-family: var(--font-mono); font-size: 0.9rem; font-weight: 600;">
-              <span id="step-label">3.28B steps</span>
-              <span style="color: var(--text-muted); font-weight: 500;">(<span id="update-label">u50000</span>)</span>
+              <span id="step-label">1.97B steps</span>
+              <span style="color: var(--text-muted); font-weight: 500;">(<span id="update-label">u30000</span>)</span>
             </div>
           </div>
-          <input id="step-slider" type="range" min="0" max="499" value="499" style="width: 100%; accent-color: var(--accent);" />
+          <input id="step-slider" type="range" min="0" max="299" value="299" style="width: 100%; accent-color: var(--accent);" />
         </div>
 
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-label">White Stake (u50000 Eval)</div>
-            <div class="kpi-val emerald">92.6% / 97.0%</div>
-            <div class="kpi-sub">97.0% on Blue &amp; Ghost Decks (500-game eval)</div>
+            <div class="kpi-label">White Stake (u30000 Greedy Eval)</div>
+            <div class="kpi-val emerald" id="kpi-white">97.0% / 99.0%</div>
+            <div class="kpi-sub" id="kpi-white-sub">99.0% on Painted (500-game greedy eval)</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Gold Stake (Mean / Best Deck)</div>
-            <div class="kpi-val gold" id="kpi-gold">26.2% / 43.8%</div>
-            <div class="kpi-sub" id="kpi-gold-sub">43.8% Yellow &middot; 42.6% Blue &middot; 35.2% Ghost</div>
+            <div class="kpi-val gold" id="kpi-gold">46.1% / 64.2%</div>
+            <div class="kpi-sub" id="kpi-gold-sub">64.2% Blue &middot; 61.2% Yellow &middot; 57.4% Ghost</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Highest Single-Run Score</div>
-            <div class="kpi-val purple" id="kpi-best">11.38B</div>
-            <div class="kpi-sub" id="kpi-best-sub">11,377,637,957 chips on Plasma Deck Gold Stake</div>
+            <div class="kpi-val purple" id="kpi-best">9.01e15</div>
+            <div class="kpi-sub" id="kpi-best-sub">9,007,380,408,159,024 chips on Plasma Deck Gold Stake</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Training Run (0071)</div>
-            <div class="kpi-val" id="kpi-steps">3.28B steps</div>
-            <div class="kpi-sub" id="kpi-steps-sub">13.56M games &middot; 241.8M blinds attempted</div>
+            <div class="kpi-label">Training Run (106o)</div>
+            <div class="kpi-val" id="kpi-steps">1.97B steps</div>
+            <div class="kpi-sub" id="kpi-steps-sub">7.26M games &middot; 129.64M blinds attempted</div>
           </div>
         </div>
 
@@ -104,7 +106,7 @@
           <div class="heatmap-toolbar">
             <div>
               <h3 class="heatmap-title">15 Decks &times; 8 Stakes Evaluation (60,000 Games)</h3>
-              <p class="heatmap-subtitle">Stakes 1&ndash;7 linearly interpolated from u50000 eval when scrubbed; Gold (8) column is live. Click any cell to view replays.</p>
+              <p class="heatmap-subtitle">Greedy eval of the u30000 checkpoint, 500 games per cell (same seeds everywhere). Stakes 1&ndash;7 linearly interpolated from it when scrubbed; Gold (8) column is live from training. Click any cell to view replays (recorded with the earlier RLBalatro run 0071).</p>
             </div>
             <div class="btn-group" role="group" aria-label="Sort decks">
               <button class="seg-btn active" type="button" data-sort="default">Default</button>
@@ -171,7 +173,7 @@
         </div>
 
         <div class="insight-callout">
-          <strong>Note on reward shaping:</strong> Earlier runs that included a small reward for holding cash
+          <strong>Note on reward shaping (earlier RLBalatro runs):</strong> Earlier runs that included a small reward for holding cash
           (<code>--reward-money 1</code>) mostly played Pairs and hoarded $500+ for <em>Bull</em> and <em>Bootstraps</em>
           (peaking around 6.38M chips). Dropping the money reward (<code>--reward-money 0</code>) got the agent to spend
           on rerolls, booster packs, and scaling xMult jokers (<em>Driver's License</em>, <em>Steel Joker</em>,

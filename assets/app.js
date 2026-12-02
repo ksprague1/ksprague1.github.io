@@ -53,6 +53,8 @@
 
   function formatChips(num) {
     if (!num) return "—";
+    if (num >= 1e15) return num.toExponential(2).replace("e+", "e");
+    if (num >= 1e12) return (num / 1e12).toFixed(2) + "T";
     if (num >= 1e9) return (num / 1e9).toFixed(2) + "B";
     if (num >= 1e6) return (num / 1e6).toFixed(1) + "M";
     if (num >= 1e3) return (num / 1e3).toFixed(1) + "K";
@@ -160,7 +162,8 @@
     if (!hmCellRefs.length) return;
     const isFinal = currentIdx === timeline.length - 1;
     const snap = timeline[currentIdx];
-    const alpha = isFinal ? 1 : (snap ? snap.u / 50000 : 1);
+    const finalU = timeline.length ? timeline[timeline.length - 1].u : 1;
+    const alpha = isFinal ? 1 : (snap ? snap.u / finalU : 1);
     const whiteKpiCard = document.querySelector(".kpi-grid .kpi-card");
     if (whiteKpiCard) {
       whiteKpiCard.style.opacity = isFinal ? "1" : "0.45";
@@ -225,6 +228,17 @@
     });
     updateHeatmapValues();
   }
+
+  (function renderWhiteKpi() {
+    const val = document.getElementById("kpi-white");
+    const sub = document.getElementById("kpi-white-sub");
+    if (!val || !sub) return;
+    const pairs = deckOrder.map((d) => [d, byDeck[d][1]?.win || 0]).sort((a, b) => b[1] - a[1]);
+    const mean = pairs.reduce((acc, x) => acc + x[1], 0) / pairs.length;
+    val.textContent = `${mean.toFixed(1)}% / ${pairs[0][1].toFixed(1)}%`;
+    const top = pairs.filter((x) => x[1] === pairs[0][1]).map(([d]) => DECK_NAMES[d].replace(" Deck", ""));
+    sub.textContent = `${pairs[0][1].toFixed(1)}% on ${top.join(" & ")} (500-game greedy eval)`;
+  })();
 
   renderHeatmap("default");
   setInspector("b_yellow", 8);
@@ -360,8 +374,14 @@
 
     if (kpiGold && kpiGoldSub) {
       if (isFinal) {
-        kpiGold.textContent = "26.2% / 43.8%";
-        kpiGoldSub.textContent = "43.8% Yellow · 42.6% Blue · 35.2% Ghost (u50000 eval)";
+        const pairs = deckOrder.map((d) => [d, byDeck[d][8]?.win || 0]).sort((a, b) => b[1] - a[1]);
+        const mean = pairs.reduce((acc, x) => acc + x[1], 0) / pairs.length;
+        kpiGold.textContent = `${mean.toFixed(1)}% / ${pairs[0][1].toFixed(1)}%`;
+        kpiGoldSub.textContent =
+          pairs
+            .slice(0, 3)
+            .map(([d, w]) => `${w.toFixed(1)}% ${DECK_NAMES[d].replace(" Deck", "")}`)
+            .join(" · ") + ` (u${snap.u} greedy eval)`;
       } else if (snap.gd && snap.gd.length) {
         const dOrder = data.deckOrder || deckOrder;
         const pairs = dOrder.map((d, i) => [d, snap.gd[i]]).sort((a, b) => b[1] - a[1]);
@@ -376,9 +396,11 @@
 
     if (kpiBest && kpiBestSub && snap.bs !== undefined) {
       kpiBest.textContent = formatChips(snap.bs);
-      kpiBestSub.textContent = isFinal
-        ? "11,377,637,957 chips on Plasma Deck Gold Stake"
-        : `Peak single-run score reached by u${snap.u}`;
+      const bestDeck = Object.keys(data.bestScores || {}).sort((a, b) => data.bestScores[b] - data.bestScores[a])[0];
+      kpiBestSub.textContent =
+        isFinal && bestDeck
+          ? `${Math.round(data.bestScores[bestDeck]).toLocaleString()} chips on ${DECK_NAMES[bestDeck]} Gold Stake`
+          : `Peak single-run score reached by u${snap.u}`;
     }
 
     if (kpiSteps && kpiStepsSub) {
