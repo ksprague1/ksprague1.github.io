@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- pixel font licences: FONTS-LICENSE.txt -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replay Viewer — Kyle Sprague</title>
+<meta name="description" content="Watch a Balatro-playing agent's games, many tables at a time, in the browser.">
+<link rel="icon" href="data:,">
+<!-- Replays are added with tools/regroup_rich.mjs, sprite edits with tools/publish_viewer_sheet.py. -->
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:#10151c;color:#f1efe6;font:14px/1.35 system-ui,sans-serif}
+a{color:#9cc8f2}
+canvas{display:block;image-rendering:crisp-edges;image-rendering:pixelated}
+button,select{min-height:32px;min-width:32px;padding:2px 8px;cursor:pointer;background:#1a222c;border:1px solid #33404e;border-radius:0;color:#f1efe6;font:inherit}
+select{max-width:min(320px,70vw)}
+.seg{display:inline-flex;flex-wrap:wrap;gap:2px}.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{min-height:32px;min-width:32px;display:grid;place-items:center;padding:0 8px;background:#1a222c;border:1px solid #33404e;border-radius:4px;cursor:pointer}
+.seg input:checked+label{background:#f2c14e;border-color:#f2c14e;color:#10151c}
+:focus-visible,.seg input:focus-visible+label{outline:2px solid #fff;outline-offset:2px}
+.topbar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px max(2vw,8px);background:#0c1016ee;border-bottom:1px solid #222c38}
+.info{color:#c9c4b4;font-size:13px;margin-left:4px}
+.chk{display:inline-flex;gap:5px;align-items:center;cursor:pointer;padding:0 4px}.chk input[type=checkbox]{width:16px;height:16px;accent-color:#f2c14e}
+#gprog{width:180px;height:24px;accent-color:#f2c14e}
+.note{margin:0;padding:8px max(2vw,8px) 0;color:#c9c4b4;font-size:13px}
+#grid{position:relative;overflow:hidden;margin:8px 0 4px;padding:0 max(2vw,8px);min-height:200px;display:flex;justify-content:safe center}#gridc{flex:none}
+footer.note{padding-bottom:12px}
+/* the bar's text must never change its height: that would change how many tables fit, and so where pages start */
+html{scrollbar-gutter:stable}#playb{width:76px}#gprogv{width:3em}
+#sum{flex:none;width:580px;max-width:100%;height:18px;overflow:hidden;white-space:nowrap}#gsum{margin-left:6px}
+#status{position:absolute;top:24px;left:50%;transform:translateX(-50%);max-width:90%;padding:8px 12px;background:#10151c;text-align:center}#status:empty{display:none}
+@media (max-width:600px){.topbar{gap:4px 6px}.seg label{padding:0 6px}#gprog{width:130px}#sum{height:36px}#sum span{display:block;margin:0}}
+</style>
+</head>
+<body>
+<div class="topbar" role="toolbar" aria-label="Playback">
+  <a href="../../#heatmap">All decks</a>
+  <select id="deck" aria-label="Deck"></select>
+  <select id="stake" aria-label="Stake"></select>
+  <button id="playb" type="button">PAUSE</button>
+  <div class="seg" role="radiogroup" aria-label="Speed" id="speeds"></div>
+  <button id="prevg" type="button" aria-label="Previous page">&lt;</button>
+  <button id="nextg" type="button" aria-label="Next page">&gt;</button>
+  <label class="chk" for="autoadv"><input type="checkbox" id="autoadv"> Auto-advance</label>
+  <label class="chk" for="gprog">Progress <input type="range" id="gprog" min="0" max="1000" value="0"><span id="gprogv" class="info">0%</span></label>
+  <div id="sum" class="info"><span id="ginfo2"></span> <span id="gsum"></span></div>
+</div>
+<main>
+  <section>
+    <p id="about" class="note"></p>
+    <div id="grid"><canvas id="gridc" role="img" aria-label="Wall of replays; click a table to enlarge it"></canvas><div id="status" role="status"></div></div>
+    <p class="note">Click a table to enlarge it, click again to shrink it.</p>
+  </section>
+  <footer class="note">Fan project. <a href="https://www.playbalatro.com/">Balatro</a> is made by LocalThunk.</footer>
+</main>
+<script src="replay-core.js"></script>
+<script src="rich_replay.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const st={speed:16};
+$('speeds').innerHTML=[1,2,4,8,16,32,64].map(v=>`<input type="radio" name="speed" id="sp${v}" value="${v}"${v===st.speed?' checked':''}><label for="sp${v}">${v}X</label>`).join('');
+const status=t=>{$('status').textContent=t};
+function fail(what,e,retry){const el=$('status');console.warn(what,e);el.textContent=what+' ('+(e&&e.message||e)+'). ';const b=document.createElement('button');b.type='button';b.textContent='Retry';b.onclick=retry;el.append(b)}
+
+// ---------- screen layout: rects [x,y,w,h] in card-relative units; the round screen's come from replay-core.js ----------
+const SCREENS={
+  shop:{panel:[6.0801,4.3184,11.7521,8.1641],shop_jokers:[9.4102,4.5977,8.2071,3.3301],shop_vouchers:[6.5743,8.6153,5.5001,3.545],shop_boosters:[12.2032,8.6153,5.4141,3.545],btn_next_round:[6.4454,4.6407,2.793,1.5039],btn_reroll:[6.4454,6.252,2.793,1.5684]},
+  blind_select:{blind_small:[5.9297,4.4688,3.6524,10.2267],blind_big:[10.0978,3.7383,3.6524,10.9571],blind_boss:[14.3517,4.4688,3.6094,10.2267],btn_select_small:[6.3594,4.7911,2.7071,0.6016],btn_select_big:[10.5919,4.0606,2.7071,0.6016],btn_select_boss:[14.8244,4.7911,2.7071,0.6016],btn_skip_small:[7.2188,10.2696,2.0196,1.0313],btn_skip_big:[11.3868,9.5392,2.0196,1.0313]},
+  cash_out:{panel:[6.6602,4.4688,10.6564,10.2267],btn_cash_out:[8.4864,4.7266,7.004,1.1172]},
+  pack:{pack_cards:[8.379,7.8634,7.1759,2.6641],btn_skip:[14.5665,11.172,1.8047,1.1602]}};
+
+async function loadSheet(pngBlob,meta){const bmp=await createImageBitmap(pngBlob),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.drawImage(bmp,0,0);
+  PACK={cw:meta.cell_w,ch:meta.cell_h,sprites:meta.sprites,w:c.width,h:c.height,px:new Uint32Array(x.getImageData(0,0,c.width,c.height).data.buffer)};SPR.clear();DBK.clear()}
+let RR=null;  // the open replay file
+
+// ---------- sprites by sim id ----------
+const SPR=new Map();
+const DBK=new Map();const deckBack=()=>{const k=(G.deck||'')+'|'+!!PACK;if(!DBK.has(k)){const s=G.deck&&PACK?packCell(G.deck):null;DBK.set(k,rounded(s||packCell('b_red')))}return DBK.get(k)};
+function cardSprite(c){if(!c||c.facing==='back')return deckBack();const k=(c.card||'')+'|'+c.key+'|'+(c.set||'');if(SPR.has(k))return SPR.get(k);let s=null;
+  if(c.card){const[su,r]=c.card.split('_'),rank=r==='T'?'10':r;
+    if(PACK){const base=packCell(c.key==='c_base'?'m_base':c.key)||packCell('m_base'),front=packCell('card_'+su+r);if(base&&front){for(let i=0;i<base.p.length;i++)if((front.p[i]>>>24)>=128)base.p[i]=front.p[i];(PACK.sprites['card_'+su+r].stamp_zones||[]).forEach((z,q)=>{if(z[2]>=6&&z[3]>=6)pipAt(base,su,z);else stamp(base,q===0&&z[2]<5?[2,2,5,5]:z,rank,null,q>0,RANK)});s=cardRim(base)}}}
+  else s=PACK&&packCell(c.key);
+  if(!s&&PACK){console.warn('no sprite for',c.card||c.key);s=packCell('m_base')}
+  s=rounded(s);SPR.set(k,s);return s}
+
+// ---------- game state + persistent card objects ----------
+const newG=()=>({press:{},bg:{},packAt:[],slots:{},hover:null,best:0,k:0,steps:[],i:0,playing:true,timer:0,tags:[],q:[],cnt:{from:0,to:0},hud:{chips:0,mult:0,name:''}});
+let G=newG(),OBJ=new Map(),CUR=null;PRESS_OF=()=>G.press;
+const GRID={k:0,goal:0,anchor:0,fit:null,N:15,T:[],P:null,next:null,wants:0,playing:true,gen:0,lay:null};
+// event-clock gaps at 1x (divided by speed); on-screen durations and their floors live in ANIM (replay-core.js)
+const GAP={lift:300,play:420,hand:200,trace:450,settle:600,step:500,stagger:70};
+const spd=()=>st.speed;
+const moveTo=(o,x,y,delay=0,snap=false)=>snap?animSnap(o,x,y):animMove(o,x,y,spd(),delay/spd());
+const S2=k=>(ACT.screens&&ACT.screens[k])||{};
+function rectOf(screen,key){const r=S2(screen)[key];if(!r)return null;const u=12/((ACT.card&&ACT.card.w)||CW);const q=stretchR({x:Math.round(r[0]*u),y:Math.round(r[1]*u),w:Math.round(r[2]*u),h:Math.round(r[3]*u)});return{x:q.x,y:q.y,w:Math.min(SW-q.x,q.w),h:Math.min(SH-q.y,q.h)}}
+const atLeastCard=r=>cardArea(r);
+function slotPos(r,n,i){r=inner(r);const sp=n>1?Math.min(13,Math.floor((r.w-12)/(n-1))):0,tot=sp*(n-1)+12;return{x:ctr(r.x,r.w,tot)+i*sp,y:ctr(r.y,r.h,16)}}
+function areaRect(a){return a==='hand'?RL.hand:a==='jokers'?RL.jokers:a==='consumables'?RL.consumeables:a==='shop_jokers'?atLeastCard(rectOf('shop','shop_jokers')):a==='shop_vouchers'?atLeastCard(rectOf('shop','shop_vouchers')):a==='shop_booster'?atLeastCard(rectOf('shop','shop_boosters')):a==='pack_cards'?(G.steps[G.i]&&G.steps[G.i].state.areas.hand.length?RL.play:atLeastCard(rectOf('pack','pack_cards'))):null}
+// shop slots are sticky: an item keeps its slot until it leaves, so a bought slot stays empty
+const SHOP_MIN={shop_jokers:2,shop_vouchers:1,shop_booster:2};
+function slotFor(a,ids){const m=G.slots[a]||(G.slots[a]=new Map());for(const id of[...m.keys()])if(!ids.includes(id))m.delete(id);const used=new Set(m.values());for(const id of ids)if(!m.has(id)){let k=0;while(used.has(k))k++;m.set(id,k);used.add(k)}
+  const n=Math.max(SHOP_MIN[a],ids.length,...[...m.values()].map(v=>v+1));return{n,of:id=>m.get(id)}}
+const shopSlots=a=>{const s=G.steps[G.i];return s?slotFor(a,s.state.areas[a]).n:SHOP_MIN[a]};
+const deckXY=()=>({x:ctr(RL.deck.x,RL.deck.w,12),y:ctr(RL.deck.y,RL.deck.h,16)});
+function phaseOf(i){const s=G.steps[i];if(!s)return'blind';const A=s.state.areas,nx=(G.steps[i+1]||{}).action||'';if(A.pack_cards.length)return'pack';if(A.shop_jokers.length||A.shop_vouchers.length||A.shop_booster.length)return'shop';if(nx.startsWith('cash_out'))return'cash';if(A.hand.length)return'round';return'blind'}
+// lay every visible card id out from `where`; new ids appear at the deck (or in place for shop/pack); gone ids leave past the deck
+function layoutStep(i,snap,lift=[]){const s=G.steps[i],A=s.state.areas,seen=new Set(),dk=deckXY();let fresh=0;
+  for(const a of['jokers','consumables','shop_jokers','shop_vouchers','shop_booster','pack_cards','hand']){const r=areaRect(a);if(!r)continue;const sl=a in SHOP_MIN?slotFor(a,A[a]):null;A[a].forEach((id,k)=>{seen.add(id);const p=sl?slotPos(r,sl.n,sl.of(id)):slotPos(r,A[a].length,k);let o=OBJ.get(id);
+    if(!o){const from=a==='hand'||sl||a==='pack_cards'?dk:p;o={id,x:from.x,y:from.y,tx:from.x,ty:from.y,sx:from.x,sy:from.y,moving:false,dy:0};OBJ.set(id,o);if(a==='hand'&&!snap){o.face='back';o.drawn=fresh}}
+    o.card=s.state.cards[id];o.area=a;o.z=a==='hand'?1:0;moveTo(o,p.x,p.y-(lift.includes(id)?2:0),a==='hand'&&o.x===dk.x&&o.y===dk.y?(fresh++)*GAP.stagger:0,snap);if(o.drawn!=null){animFlip(o,'front',spd(),o.drawn*GAP.stagger/spd()+adur('move',spd()));o.drawn=null}})}
+  for(const[id,o]of OBJ)if(!seen.has(id)&&!o.inPlay){if(snap)OBJ.delete(id);else{o.gone=true;o.z=3;if(s.state.areas.deck.includes(id)){animFlip(o,'back',spd());moveTo(o,dk.x,dk.y)}else{const fl=o.area==='hand'&&o.card&&o.card.card;if(fl)animFlip(o,'back',spd());moveTo(o,SW+2,dk.y,fl?adur('flip',spd())*spd():0)}}}}
+const seedOf=k=>(RR.meta.seed_scheme||'').replace(/\{k:04d\}/,String(k).padStart(4,'0'));
+// A game is decoded as it plays: `need(i)` makes steps 0..i available (spare time normally decodes further ahead), and
+// keeps what is derived from them: the pack open at each step and the best score. G.n is its length, from the file's index.
+function prepGame(src,n,k){Object.assign(G,{k,src,n,steps:src.steps,i:0,packAt:[],pack:null,best:0,deck:WALL.deck})}
+function need(i){i=Math.min(i,G.n-1);if(G.steps.length<=i&&G.src)G.src.more(i+1);
+  for(let j=G.packAt.length;j<G.steps.length;j++){const s=G.steps[j];if(j>0&&s.subject!=null&&s.action.startsWith('open'))G.pack=(G.steps[j-1].state.cards[s.subject]||{}).key;
+    if(!s.state.areas.pack_cards.length)G.pack=null;G.packAt.push(G.pack);for(const t of s.trace)if(t[2]==='score'&&t[3]>G.best)G.best=t[3]}
+  if(G.steps.length>=G.n)G.src=null}
+
+// ---------- playback: each step is flattened into micro-events on one event clock ----------
+// Events never wait for animations; animations retarget from wherever they are and keep ANIM minimum durations.
+const KIND={chips:'c',mult:'m',xmult:'x',dollars:'$'};
+function fx(id,text,kind){const o=OBJ.get(id);if(!o)return;animDance(o,spd());const jk=o.z===0;tagAdd(G.tags,o.tx+6,jk?o.ty+17:Math.max(0,o.ty-8),text,kind,spd(),id)}
+const BTN_OF={play:'btn_play',discard:'btn_discard',reroll:'btn_reroll',end_shop:'btn_next_round',cash_out:'btn_cash_out',skip_pack:'btn_skip'};
+function btnFor(verb,prev){if(BTN_OF[verb])return BTN_OF[verb];const b=((prev&&prev.state.g.blind_on_deck)||'').toLowerCase();if((verb==='select'||verb==='skip')&&b)return(verb==='select'?'btn_select_':'btn_skip_')+b;return null}
+function eventsFor(i){const s=G.steps[i],prev=G.steps[i-1],verb=s.action.split(' ')[0],E=[],bk=btnFor(verb,prev);if(bk)E.push([0,()=>pressBtn(bk,spd())]);
+  if(verb==='play'||verb==='discard')E.push([GAP.lift,()=>layoutStep(i-1,false,s.selected)]);
+  if(verb==='play'){const held=prev.state.areas.hand.filter(id=>!s.selected.includes(id)),jk=prev.state.areas.jokers,cons=prev.state.areas.consumables;
+    const sc=scoringSlots(s.trace);E.push([GAP.play,()=>{const r=RL.play;s.selected.forEach((id,k)=>{const o=OBJ.get(id);if(o){o.inPlay=true;o.z=2;o.dim=!sc.has(k);const p=slotPos(r,s.selected.length,k);moveTo(o,p.x,p.y+(o.dim?NONSCORE.drop:0))}});
+      const rest=held,hr=RL.hand;rest.forEach((id,k)=>{const o=OBJ.get(id),p=slotPos(hr,rest.length,k);if(o)moveTo(o,p.x,p.y)})}]);
+    for(const[kind,at,eff,val]of s.trace){
+      if(kind==='hand'){if(eff==='chips'||eff==='mult')E.push([GAP.hand,()=>{if(eff==='chips'){G.hud.chips=val;G.hud.name=String(at).toUpperCase()}else G.hud.mult=val}]);continue}
+      if(!KIND[eff])continue;const id=kind==='played'?s.selected[at]:kind==='held'?held[at]:kind==='joker'?jk[at]:kind==='consumable'?cons[at]:null;
+      E.push([GAP.trace,()=>{if(eff==='chips')G.hud.chips+=val;if(eff==='mult')G.hud.mult+=val;if(eff==='xmult')G.hud.mult*=val;if(id!=null)fx(id,eff==='xmult'?'X'+(Math.round(val*100)/100):'+'+val,KIND[eff])}])}}
+  E.push([verb==='play'?GAP.settle:GAP.step,()=>{for(const o of OBJ.values()){o.inPlay=false;o.dim=false}G.i=i;layoutStep(i,false);countTo(G.cnt,s.state.g.chips||0,spd());if(verb==='play')G.hud={chips:0,mult:0,name:''}}]);
+  return E}
+function atEnd(){return G.i>=G.n-1&&!G.q.length}
+function onEnd(){G.playing=false;setTimeout(gridCheckDone,0)}
+function tick(){if(!G.q.length){if(G.i>=G.n-1){onEnd();return false}need(G.i+2);G.q=eventsFor(G.i+1)}const[gap,f]=G.q.shift();f();redraw();return gap}
+$('playb').onclick=()=>gridPlay(!GRID.playing);
+document.addEventListener('change',e=>{if(e.target.name==='speed')st.speed=+e.target.value});
+
+// ---------- cash-out amount: the money gained by the cash_out step ----------
+function cashAmt(i){const s=G.steps[i],n=G.steps[i+1];return s&&n?Math.max(0,(n.state.g.dollars||0)-(s.state.g.dollars||0)):0}
+// ---------- tooltips: names come from the sprite sheet ----------
+const nm=k=>(PACK.sprites[k]||{}).name||k.replace(/^[a-z]+_/,'').replace(/_/g,' ');
+function drawHover(d,objs,ph,gs,RS){if(!G.hover)return;const o=hitObj(objs.filter(o=>!o.gone),G.hover.x,G.hover.y);
+  if(o){drawTip(d,o.x,o.y+(o.dy||0),tipLines([[shortTip(o.card,nm),P.y]],Math.floor((SW-4)/4)));return}
+  if(ph==='blind')for(const[b,B]of[['small','Small'],['big','Big'],['boss','Boss']]){const r=RS('blind_'+b);if(r&&G.hover.x>=r.x&&G.hover.x<r.x+r.w&&G.hover.y>=r.y&&G.hover.y<r.y+r.h){const id=gs['blind_choices.'+B],n=nm(id||'');drawTip(d,ctr(r.x,r.w,12),r.y,tipLines([[n,P.y]],Math.floor((SW-4)/4)));return}}
+  const hb=RL.hud_blind||RL.hud_blind_target;if(hb&&gs['blind.name']&&G.hover.x>=hb.x&&G.hover.x<hb.x+hb.w&&G.hover.y>=hb.y&&G.hover.y<hb.y+hb.h)drawTip(d,hb.x+hb.w,hb.y,tipLines([[gs['blind.name'],P.y]],Math.floor((SW-4)/4)))}
+
+// ---------- draw ----------
+// the 2-tone checker behind a table: every table on the same pair shares one ready-made copy
+const FELTS=new Map();function felt(a,b){const k=a+'|'+b;let p=FELTS.get(k);if(!p){if(FELTS.size>200)FELTS.clear();p=new Uint32Array(SW*SH);for(let y=0;y<SH;y++)for(let x=0;x<SW;x++)p[y*SW+x]=(x+y)&1?a:b;FELTS.set(k,p)}return p}
+const CELL=new Map(),cell=id=>{if(!CELL.has(id))CELL.set(id,packCell(id));return CELL.get(id)};  // shared, so read-only
+let BUF=null;  // one frame buffer for all tables: each is copied out before the next is drawn
+function renderBuf(){const d=BUF||=mk(SW,SH),now=performance.now();const s=G.steps[G.i],gs=s?s.state.g:{},ph=phaseOf(G.i);
+  const fp=bgNow(G.bg,feltPair(ph==='pack'?packKind(G.packAt[G.i]):null),spd(),now);d.p.set(felt(fp[0],fp[1]));
+  for(const k of['jokers','consumeables','deck'])dotR(d,RL[k],GUIDE);
+  if(ph==='round'){dotR(d,RL.hand,GUIDE);dotR(d,RL.play,GUIDE)}
+  const handPack=ph==='pack'&&s&&s.state.areas.hand.length,RS=k=>handPack&&k==='btn_skip'?{x:RL.play.x+RL.play.w+2,y:ctr(RL.play.y,RL.play.h,7),w:12,h:7}:handPack&&k==='pack_cards'?RL.play:rectOf(ph==='blind'?'blind_select':ph==='cash'?'cash_out':ph,k),bl={};
+  for(const[b,B]of[['small','Small'],['big','Big'],['boss','Boss']]){const id=gs['blind_choices.'+B];bl[b]={state:gs['blind_states.'+B],sprite:id&&ph==='blind'?cell(id):null}}
+  if(ph!=='round')drawScreen(d,ph,RS,{slots:{shop_jokers:shopSlots('shop_jokers'),shop_vouchers:shopSlots('shop_vouchers'),shop_booster:shopSlots('shop_booster')},reroll:gs.reroll_cost,cash:cashAmt(G.i),blinds:bl});
+  const dk=deckXY(),nd=s?s.state.areas.deck.length:52,db=deckBack();for(let i=2;i>=0;i--)if(nd>i*10)blitC(d,db,dk.x+i,dk.y-i);ntext(d,String(nd),ctr(RL.deck.x,RL.deck.w,textW(String(nd),F35)),Math.max(0,RL.deck.y-7),F35,1,P.m);
+  const objs=[...OBJ.values()].map(o=>(animObj(o,now),o)).sort((a,b)=>(a.z-b.z)||((a.moving?1:0)-(b.moving?1:0)));
+  for(const o of objs)if(!(ph==='pack'&&/^shop_/.test(o.area))){const deb=isDebuffed(o.card),f0=withStickers(cardSprite(o.card),o.card),fr=deb&&f0?crossed(dimmed(f0,fp[0])):f0,sp0=o.card&&o.card.card?faceSprite(o,fr,deckBack(),now):fr,sp=o.dim&&!deb&&sp0?dimmed(sp0,fp[0]):sp0;if(sp)blitC(d,sp,o.x,o.y+(o.dy||0))};for(const[id,o]of OBJ)if(o.gone&&!o.moving)OBJ.delete(id);
+  drawHud(d,{target:gs['blind.chips']||0,score:Math.round(countVal(G.cnt,now)),name:G.hud.name,chips:G.hud.chips,mult:G.hud.mult,hands:gs.hands_left??0,disc:gs.discards_left??0,money:gs.dollars??0,ante:gs.ante??1,round:gs.round??0,phase:ph});
+  tagDraw(d,G.tags,now);
+  if(atEnd())drawGameEnd(d,now,fp);
+  else{G.endT0=0;drawHover(d,objs.filter(o=>!(ph==='pack'&&/^shop_/.test(o.area))),ph,gs,RS)}
+  return d}
+function redraw(){if(CUR)CUR.dirty=true}
+// ---------- end screen ----------
+// Full-table tint (RED at .8 for game over, GREEN at .5 for a win), a panel with a JOKER_GREY (loss) / white (win) rim
+// on L_BLACK, Jimbo in his own column on the left, then the title and the round_scores rows in the game's order.
+// Rows are 6 px (3x5 text), so the panel keeps the game's arrangement, not its exact unit sizes.
+const GC={RED:u32('#fe5f55'),BLUE:u32('#009dff'),GREEN:u32('#4bc292'),BLACK:u32('#374244'),L_BLACK:u32('#4f6367'),JOKER_GREY:u32('#bfc7d5'),
+  ROW:u32('#acb3c0'),FILTER:u32('#ff9a00'),MONEY:u32('#f3b958'),WHITE:u32('#ffffff')};  // ROW = darken(JOKER_GREY, 0.1)
+// finished table: heavy full-table tint (blue win / red loss, same as the grid labels); exact per-channel blends, no smoothing
+const END_TINT={win:'#4f9bff',loss:'#ff5a5a',alpha:.8,fade:300,fadeMin:120};
+const ENDA={slide:450,slideMin:200,jimbo:2500,jimboMin:400,pop:400,popMin:150};
+function endStats(){const S=G.steps,L=S[S.length-1].state.g,n=a=>S.filter(s=>s.action.split(' ')[0]===a);
+  const sel=a=>n(a).reduce((t,s)=>t+(s.selected||[]).length,0);let ph='NONE',pc=0;
+  for(const h of HAND_ORDER){const c=L['hands.'+h+'.played']||0;if(c>pc){pc=c;ph=h}}
+  return{win:CUR.win,best:G.best,hand:ph,handN:pc,played:sel('play'),disc:sel('discard'),
+    bought:n('buy').length+n('buy_use').length+n('open').length+n('redeem').length,rerolls:n('reroll').length,
+    seed:seedOf(G.k),ante:L.ante??1,round:L.round??0,by:L['blind.name']||'',byId:L['blind_choices.Boss']}}
+const HAND_ORDER=['Flush Five','Flush House','Five of a Kind','Straight Flush','Four of a Kind','Full House','Flush','Straight','Three of a Kind','Two Pair','Pair','High Card'];
+const ease=t=>1-Math.pow(1-Math.min(1,Math.max(0,t)),3);
+function drawGameEnd(d,now,fp){const v=G.endS&&G.endS.k===G.k?G.endS:(G.endS=Object.assign(endStats(),{k:G.k}));if(!G.endT0)G.endT0=now;
+  const t=now-G.endT0,sp=spd(),slide=Math.max(ENDA.slideMin,ENDA.slide/sp),u=ease(t/slide),busy=t<Math.max(slide,Math.max(ENDA.jimboMin,ENDA.jimbo/sp))+50;
+  if(busy)redraw();
+  const tint=u32(v.win?END_TINT.win:END_TINT.loss),ta=END_TINT.alpha*ease(t/Math.max(END_TINT.fadeMin,END_TINT.fade/sp));
+  const tintAll=()=>{const m=new Map();for(let i=0;i<d.p.length;i++){const c=d.p[i];let o=m.get(c);if(o===undefined)m.set(c,o=mixC(c,tint,ta));d.p[i]=o}};
+  tintAll();if(!CUR.big){const ti=v.win?'YOU WIN!':'GAME OVER';ntext(d,ti,ctr(0,d.w,textW(ti,F57)),ctr(0,d.h,fontH(F57)),F57,1,GC.WHITE);return}
+  const T=(s,x,y,c)=>ntext(d,String(s),x,y,F35,1,c),W=s=>textW(String(s),F35),cut=(s,w)=>{s=String(s);while(s.length>1&&W(s)>w)s=s.slice(0,-1);return s};
+  const row=(x,y,lw,label,vw,val,vc)=>{fillR(d,x,y,lw+vw+3,6,GC.ROW);T(cut(label,lw),x+1,y+1,GC.WHITE);fillR(d,x+lw+2,y,vw,6,GC.BLACK);const s=cut(val,vw-2);T(s,x+lw+2+ctr(0,vw,W(s)),y+1,vc)};
+  const title=v.win?'YOU WIN!':'GAME OVER',th=fontH(F57);
+  const LW=60,VW=17,RW=26,RV=17,colL=LW+VW+3,colR=RW+RV+3,cw=colL+2+colR,jw=16,pw=2+jw+2+cw+3,
+    ph=2+th+1+(v.win?0:2)+12+7*6+1+7+1,px=ctr(0,d.w,pw),py0=ctr(0,d.h,ph),py=Math.round(py0+(d.h-py0)*(1-u));
+  fillR(d,px-1,py-1,pw+2,ph+2,v.win?GC.WHITE:GC.JOKER_GREY);fillR(d,px,py,pw,ph,GC.L_BLACK);
+  const jt=Math.max(ENDA.jimboMin,ENDA.jimbo/sp);if(t>=jt){const j=PACK?packCell('j_joker'):null;const js=j?rounded(j):null;if(js)blitC(d,js,px+2+2,ctr(py,ph,16))}
+  const cx=px+2+jw+2;let y=py+2;const pop=Math.min(1,t/Math.max(ENDA.popMin,ENDA.pop/sp));
+  if(pop>=1||((t/60|0)&1))ntext(d,title,ctr(cx,cw,textW(title,F57)),y,F57,1,v.win?GC.WHITE:GC.RED);y+=th+1;
+  if(!v.win){fillR(d,cx-1,y,cw+2,12+7*6+2,GC.BLACK);y+=1}
+  const WL=64,best=String(v.best),bw=cw-WL-3;row(cx,y,WL,'BEST HAND',bw,W(best)>bw-2?fit(v.best,bw-2):best,GC.RED);y+=6;
+  row(cx,y,WL,'MOST PLAYED HAND',bw,(v.hand==='NONE'?'NONE':v.hand.toUpperCase())+' ('+v.handN+')',GC.WHITE);y+=6;
+  const L=[['CARDS PLAYED',v.played,GC.BLUE],['CARDS DISCARDED',v.disc,GC.RED],['CARDS PURCHASED',v.bought,GC.MONEY],['TIMES REROLLED',v.rerolls,GC.GREEN],['NEW DISCOVERIES','-',GC.WHITE],['SEED',v.seed,GC.WHITE]];
+  L.forEach(([a,b,c],i)=>row(cx,y+i*6,a==='SEED'?28:LW,a,a==='SEED'?VW+LW-28:VW,b,c));
+  fillR(d,cx+ctr(0,colL,40),y+36,40,5,GC.BLUE);T('COPY',cx+ctr(0,colL,W('COPY')),y+36,GC.WHITE);
+  const rx=cx+colL+2;row(rx,y,RW,'ANTE',RV,v.ante,GC.FILTER);row(rx,y+6,RW,'ROUND',RV,v.round,GC.FILTER);
+  if(!v.win){fillR(d,rx,y+13,colR,30,GC.ROW);T('DEFEATED BY',rx+ctr(0,colR,W('DEFEATED BY')),y+14,GC.WHITE);fillR(d,rx+1,y+20,colR-2,22,GC.BLACK);
+    const nm2=cut(String(v.by).toUpperCase(),colR-4);T(nm2,rx+ctr(0,colR,W(nm2)),y+21,GC.WHITE);const bs=PACK&&v.byId?packCell(v.byId):null;if(bs)blitC(d,bs,rx+ctr(0,colR,12),y+26)}
+  else{fillR(d,rx,y+15,colR,7,GC.RED);T('NEW RUN',rx+ctr(0,colR,W('NEW RUN')),y+16,GC.WHITE);fillR(d,rx,y+24,colR,7,GC.RED);T('MAIN MENU',rx+ctr(0,colR,W('MAIN MENU')),y+25,GC.WHITE)}
+  y+=7*6+(v.win?0:1)+1;
+  if(v.win){fillR(d,cx,y,cw,7,GC.BLUE);T('ENDLESS MODE',cx+ctr(0,cw,W('ENDLESS MODE')),y+1,GC.WHITE)}
+  else{const bw2=(cw-2)>>1;fillR(d,cx,y,bw2,7,GC.RED);T('NEW RUN',cx+ctr(0,bw2,W('NEW RUN')),y+1,GC.WHITE);fillR(d,cx+bw2+2,y,bw2,7,GC.RED);T('MAIN MENU',cx+bw2+2+ctr(0,bw2,W('MAIN MENU')),y+1,GC.WHITE)};}
+// ---------- WALL: one deck and stake, as many tables as fit the window ----------
+// Games are in seed order, wins and losses alike: page 0 is the deck's first N games, prev/next step by N.
+// One canvas for the whole page; each table is a dirty rect (redrawn only when its state changed or it is animating).
+// Games are decoded lazily, one per macrotask, and each table starts playing as soon as its game is ready.
+function withT(T,f){const g=G,o=OBJ,c=CUR;G=T.G;OBJ=T.OBJ;CUR=T;try{return f()}finally{G=g;OBJ=o;CUR=c}}
+const LABH=16,TGAP=6;
+function gridLayout(){const r=dpr(),D=Math.max(1,Math.floor(r)),box=$('grid'),W=Math.floor((box.clientWidth-2*parseFloat(getComputedStyle(box).paddingLeft))*r),top=box.getBoundingClientRect().top+scrollY,
+  H=Math.floor(Math.max(200,innerHeight-Math.min(top,innerHeight*.25)-40)*r),tw=SW*D,th=SH*D+Math.round(LABH*r),g=Math.round(TGAP*r);
+  let cols=Math.max(1,Math.floor((W+g)/(tw+g))),rows=Math.max(2,Math.floor((H+g)/(th+g)));const N=cols*rows;return{D,r,N,cols,rows,tw,th,g,W:cols*tw+(cols-1)*g,H:rows*th+(rows-1)*g}}
+const gridCount=()=>Math.ceil(WALL.n/GRID.N);
+function gridStop(){for(const T of GRID.T)clearTimeout(T.G.timer)}
+function gloop(T){clearTimeout(T.G.timer);if(!GRID.playing||T.want!=null)return;withT(T,()=>{if(!G.playing)return;const gap=tick();if(gap===false)return;G.timer=setTimeout(()=>gloop(T),phaseGap(gap,spd(),phaseOf(G.i)))})}
+function gridCheckDone(){if(!$('autoadv').checked||!RR)return;for(const T of GRID.T)if(T.want!=null||T.G.i<T.G.n-1||T.G.q.length)return;
+  if(GRID.k>=gridCount()-1)return;const gen=GRID.gen;clearTimeout(GRID.adv);GRID.adv=setTimeout(()=>{if(GRID.gen===gen&&$('autoadv').checked)gridLoad(GRID.k+1)},1000)}
+function gridPlay(on){GRID.playing=on;$('playb').textContent=on?'PAUSE':'PLAY';if(on)GRID.T.forEach(gloop);else gridStop()}
+function tileXY(i){const L=GRID.lay;return{x:(i%L.cols)*(L.tw+L.g),y:Math.floor(i/L.cols)*(L.th+L.g)}}
+function gridSummary(){const T=GRID.T,w=T.filter(t=>t.win).length,ma=T.reduce((s,t)=>s+t.ante,0)/T.length,a=GRID.k*GRID.N,n=Math.min(GRID.N,WALL.n-a);
+  $('ginfo2').textContent='Page '+GRID.k+' of '+(gridCount()-1)+' · games '+(a+1)+'–'+(a+n)+' of '+WALL.n;
+  $('gsum').textContent='This page: wins '+w+' / '+n+', mean final ante '+ma.toFixed(2)}
+function drawLabel(T){const L=GRID.lay,c=$('gridc'),x=c.getContext('2d'),p=tileXY(T.i),fs=Math.round(12*L.r);x.fillStyle='#10151c';x.fillRect(p.x,p.y+SH*L.D,L.tw,L.th-SH*L.D);
+  x.font=fs+'px system-ui,sans-serif';x.textBaseline='top';const s=seedOf(T.k)+' ';x.fillStyle='#c9c4b4';x.fillText(s,p.x,p.y+SH*L.D+Math.round(2*L.r));
+  x.fillStyle=T.win?'#4f9bff':'#ff5a5a';x.font='600 '+fs+'px system-ui,sans-serif';x.fillText(T.win?'WIN':'LOSS',p.x+x.measureText(s).width+2,p.y+SH*L.D+Math.round(2*L.r))}
+// ---------- pages: the one on screen (GRID.P) and the next one, prepared in spare time (GRID.next) ----------
+// A page is ready to show once each of its games has its first steps. The rest is decoded in small slices in each
+// frame's spare time: first the page on screen, then the next page, fetched and decoded the same way.
+const newPage=(k,N)=>({k,N,a:k*N,n:Math.min(N,WALL.n-k*N),block:null,T:[],pass:0,at:0});
+const fetchPage=async P=>{P.block=await RR.blocks(WALL.first+P.a,P.n)};
+function newTable(P,i){const f=WALL.first+P.a+i,M=RR.meta.games,T={G:newG(),OBJ:new Map(),k:WALL.k0+(P.a+i)*WALL.step,i,want:null,dirty:true,img:null,win:M.win[f]===1,ante:M.ante[f]};
+  withT(T,()=>{prepGame(RR.stream(P.block(f)),M.steps[f],T.k);need(1);layoutStep(0,true)});return T}
+function buildPage(P,until){while(P.T.length<P.n&&performance.now()<until)P.T.push(newTable(P,P.T.length));return P.T.length===P.n}
+const AHEAD=[40,Infinity];  // decode every game this far, then all the way
+function fillPage(P,until){for(;P.pass<AHEAD.length;P.pass++,P.at=0)for(;P.at<P.n;P.at++){const T=P.T[P.at],to=Math.min(AHEAD[P.pass],T.G.n);
+    while(T.G.steps.length<to){if(performance.now()>=until)return false;withT(T,()=>need(G.steps.length+15))}}return true}
+// Called at the end of every frame: use what is left of it (10 ms at most), and at least 3 ms, so a busy wall cannot starve it.
+// requestIdleCallback is not used because on a full wall at 60 Hz it hardly ever runs.
+let WORK=false,FT=0,DT=16;
+function idle(){WORK=true}
+function spareTime(t0){const now=performance.now();DT=Math.min(DT*1.02,Math.max(4,t0-FT));FT=t0;if(WORK&&GRID.P)WORK=idleWork(now+Math.min(10,Math.max(3,DT*.8-(now-t0))))}
+function idleWork(until){if(!fillPage(GRID.P,until))return true;
+  let P=GRID.next;if(!P){if(GRID.P.k+1>=gridCount())return false;
+    P=GRID.next=newPage(GRID.P.k+1,GRID.N);fetchPage(P).then(()=>{if(GRID.next===P)idle()},()=>{});return false}  // if it failed, opening the page tries again and says so
+  return!!P.block&&!(buildPage(P,until)&&fillPage(P,until))}
+async function gridLoad(pg,keepFirst){if(!RR)return;const gen=++GRID.gen;clearTimeout(GRID.adv);const L=GRID.fit||=gridLayout();
+  if(keepFirst!=null)pg=Math.floor(keepFirst/L.N);GRID.goal=pg=Math.max(0,Math.min(Math.ceil(WALL.n/L.N)-1,pg));if(keepFirst==null)GRID.anchor=pg*L.N;
+  let P=GRID.next;if(!P||P.k!==pg||P.N!==L.N)P=GRID.next=newPage(pg,L.N);
+  if(!GRID.P)status('Loading games…');
+  try{if(!P.block)await fetchPage(P);if(gen!==GRID.gen)return;
+    while(!buildPage(P,performance.now()+12)){await new Promise(r=>setTimeout(r,0));if(gen!==GRID.gen)return}
+    showPage(P,L)}
+  catch(e){if(gen===GRID.gen)fail('Could not load the games on this page',e,()=>gridLoad(pg))}}
+function showPage(P,L){gridStop();Object.assign(GRID,{P,next:null,lay:L,N:L.N,k:P.k,T:P.T,big:null,wants:0});HOV=null;setUrl();status('');
+  const c=$('gridc');c.width=L.W;c.height=L.H;c.style.width=L.W/L.r+'px';c.style.height=L.H/L.r+'px';const x=c.getContext('2d');x.fillStyle='#10151c';x.fillRect(0,0,L.W,L.H);
+  $('gprog').value=0;$('gprogv').textContent='0%';gridSummary();for(const T of P.T){drawLabel(T);if(GRID.playing)gloop(T)}idle()}
+function blitTile(T,d){const L=GRID.lay,D=L.D,w=L.tw,h=SH*D;if(!T.img||T.img.width!==w)T.img=new ImageData(w,h);const o=new Uint32Array(T.img.data.buffer);
+  if(D===1)o.set(d.p);else for(let yy=0;yy<h;yy++){const sy=((yy/D)|0)*SW,row=yy*w;for(let xx=0;xx<w;xx++)o[row+xx]=d.p[sy+((xx/D)|0)]}
+  const p=tileXY(T.i);$('gridc').getContext('2d').putImageData(T.img,p.x,p.y)}
+GRID.stat={frames:0,tiles:0};
+// ---------- progress slider: every game at p x its own length ----------
+// Each decoded step carries the full visible state, so a seek is just a re-layout at that step. A game not decoded that
+// far keeps its picture until it is (landSeeks, a slice per frame). While dragging, timers stay stopped; on release, play
+// resumes from there. While playing, the slider shows the page's MEAN progress (mean of step / last step).
+function seekT(T,i){T.want=null;withT(T,()=>{clearTimeout(G.timer);G.i=i;G.q=[];OBJ.clear();G.tags=[];G.slots={};
+  G.hud={chips:0,mult:0,name:''};G.cnt={from:G.steps[i].state.g.chips||0};G.endT0=0;G.press={};G.playing=i<G.n-1;layoutStep(i,true);T.dirty=true})}
+function landSeeks(){const until=performance.now()+12;GRID.wants=0;
+  for(const T of GRID.T){if(T.want==null)continue;const to=Math.min(T.want+2,T.G.n);
+    withT(T,()=>{while(G.steps.length<to&&performance.now()<until)need(Math.min(to-1,G.steps.length+31))});
+    if(T.G.steps.length<to){GRID.wants++;continue}seekT(T,T.want);if(!GRID.dragging)gloop(T)}
+  if(!GRID.wants&&!GRID.dragging)gridCheckDone()}
+function seekAll(p){for(const T of GRID.T){clearTimeout(T.G.timer);T.want=Math.round(p*(T.G.n-1))}GRID.wants=GRID.T.length}
+$('gprog').addEventListener('input',e=>{const p=+e.target.value/1000;GRID.dragging=true;gridStop();$('gprogv').textContent=Math.round(p*100)+'%';seekAll(p)});
+$('gprog').addEventListener('change',()=>{GRID.dragging=false;if(GRID.playing)gridPlay(true);gridCheckDone()});
+let PROGT=0;function progLive(now){if(GRID.dragging||GRID.wants||now-PROGT<250)return;PROGT=now;const T=GRID.T;if(!T.length)return;
+  const m=T.reduce((a,t)=>a+t.G.i/Math.max(1,t.G.n-1),0)/T.length;$('gprog').value=Math.round(m*1000);$('gprogv').textContent=Math.round(m*100)+'%'}
+// click a table: it is drawn at ENLARGE x over its neighbours (about a 3x3 block of cells), centred on its own cell
+// and clamped to the grid edges. One at a time; click it again to shrink it back. Neighbours keep playing underneath.
+const ENLARGE=3;  // clicked table scale (x the grid zoom); centred on its cell, clamped to the grid; smaller if the grid can't hold it
+function bigRect(i){const L=GRID.lay,p=tileXY(i),B=Math.max(1,Math.min(ENLARGE*L.D,Math.floor((L.W-2)/SW),Math.floor((L.H-2)/SH))),w=SW*B,h=SH*B;
+  const x=Math.round(p.x+L.tw/2-w/2),y=Math.round(p.y+SH*L.D/2-h/2);return{x:Math.max(1,Math.min(x,L.W-w-1)),y:Math.max(1,Math.min(y,L.H-h-1)),w,h,B}}
+function coveredBy(r){const L=GRID.lay,S=new Set();for(let i=0;i<GRID.T.length;i++){const p=tileXY(i);if(p.x<r.x+r.w+1&&p.x+L.tw>r.x-1&&p.y<r.y+r.h+1&&p.y+L.th>r.y-1)S.add(i)}return S}
+function clearBig(){const b=GRID.big;if(!b)return;GRID.big=null;b.T.big=false;b.T.dirty=true;const x=$('gridc').getContext('2d');x.fillStyle='#10151c';x.fillRect(b.r.x-1,b.r.y-1,b.r.w+2,b.r.h+2);
+  for(const i of b.cov){const T=GRID.T[i];if(T){T.dirty=true;drawLabel(T)}}}
+function setBig(T){const was=GRID.big&&GRID.big.T;clearBig();if(was===T)return;const r=bigRect(T.i);GRID.big={T,r,cov:coveredBy(r),img:new ImageData(r.w,r.h)};T.big=true;T.dirty=true}
+function drawBig(d){const b=GRID.big,o=new Uint32Array(b.img.data.buffer),B=b.r.B;for(let yy=0;yy<b.r.h;yy++){const sy=((yy/B)|0)*SW,row=yy*b.r.w;for(let xx=0;xx<b.r.w;xx++)o[row+xx]=d.p[sy+((xx/B)|0)]}putBig()}
+function putBig(){const b=GRID.big,x=$('gridc').getContext('2d');x.putImageData(b.img,b.r.x,b.r.y);x.fillStyle='#f1efe6';x.fillRect(b.r.x-1,b.r.y-1,b.r.w+2,1);x.fillRect(b.r.x-1,b.r.y+b.r.h,b.r.w+2,1);x.fillRect(b.r.x-1,b.r.y,1,b.r.h);x.fillRect(b.r.x+b.r.w,b.r.y,1,b.r.h)}
+function gframe(){const t0=performance.now();if(GRID.wants)landSeeks();let bigNeed=false;for(const T of GRID.T){withT(T,()=>{const busy=animBusy([...OBJ.values()],G.tags)||bgBusy(G.bg)||countVal(G.cnt)!==(G.cnt.to??G.cnt.from);
+    if(!T.dirty&&!busy)return;T.dirty=false;GRID.stat.tiles++;const d=renderBuf();if(GRID.big&&GRID.big.T===T){drawBig(d);return}blitTile(T,d);if(GRID.big&&GRID.big.cov.has(T.i))bigNeed=true})}
+  if(bigNeed&&GRID.big)putBig();progLive(performance.now());GRID.stat.frames++;spareTime(t0);requestAnimationFrame(gframe)}
+function gridHit(e){const L=GRID.lay;if(!L)return null;const b=$('gridc').getBoundingClientRect(),X=(e.clientX-b.left)*L.r,Y=(e.clientY-b.top)*L.r;
+  const g=GRID.big;if(g&&X>=g.r.x&&X<g.r.x+g.r.w&&Y>=g.r.y&&Y<g.r.y+g.r.h)return{T:g.T,x:Math.floor((X-g.r.x)/g.r.B),y:Math.floor((Y-g.r.y)/g.r.B)};
+  const cx=Math.floor(X/(L.tw+L.g)),cy=Math.floor(Y/(L.th+L.g)),i=cy*L.cols+cx,T=GRID.T[i];if(!T||cx>=L.cols)return null;const p=tileXY(i),lx=Math.floor((X-p.x)/L.D),ly=Math.floor((Y-p.y)/L.D);
+  return lx>=0&&lx<SW&&ly>=0&&ly<SH?{T,x:lx,y:ly}:null}
+let HOV=null;$('gridc').addEventListener('pointermove',e=>{const h=gridHit(e);if(HOV&&(!h||h.T!==HOV)){HOV.G.hover=null;HOV.dirty=true}HOV=h?h.T:null;if(h){h.T.G.hover={x:h.x,y:h.y};h.T.dirty=true}$('gridc').style.cursor=h?'pointer':''});
+$('gridc').addEventListener('pointerleave',()=>{if(HOV){HOV.G.hover=null;HOV.dirty=true;HOV=null}});
+$('gridc').addEventListener('click',e=>{const h=gridHit(e);if(h)setBig(h.T)});
+// a phone's address bar sliding away only changes the height: keep the page as it is
+// GRID.fit is the layout every page of the wall uses; only a real change of window size or zoom replaces it, and then the
+// page holding the same first game is shown.
+let RSZ=0,VW=innerWidth;addEventListener('resize',()=>{clearTimeout(RSZ);RSZ=setTimeout(()=>{const o=GRID.fit,same=innerWidth===VW&&matchMedia('(pointer:coarse)').matches;VW=innerWidth;if(!o||!RR||same)return;
+  const L=gridLayout();if(L.N!==o.N||L.cols!==o.cols||L.r!==o.r){GRID.fit=L;gridLoad(0,GRID.anchor)}},250)});
+
+try{$('autoadv').checked=localStorage.getItem('rv_autoadv')==='1'}catch(_){}$('autoadv').onchange=e=>{try{localStorage.setItem('rv_autoadv',e.target.checked?'1':'0')}catch(_){}if(e.target.checked)gridCheckDone()};
+$('prevg').onclick=()=>GRID.P&&gridLoad(GRID.goal-1);$('nextg').onclick=()=>GRID.P&&gridLoad(GRID.goal+1);
+
+// ---------- choosing a deck and stake, and the address bar ----------
+// ?deck=b_black&stake=8&page=0: that wall. A page holds as many tables as the window fits,
+// so `per` (tables per page) lets a link opened in another window size land on the page with the same first game.
+// games/index.json lists the stakes that have replays, with every deck's games and wins (written by tools/regroup_rich.mjs).
+const STAKES={1:'White (1)',2:'Red (2)',3:'Green (3)',4:'Black (4)',5:'Blue (5)',6:'Purple (6)',7:'Orange (7)',8:'Gold (8)'};
+const DECKS=['b_red','b_blue','b_yellow','b_green','b_black','b_magic','b_nebula','b_ghost','b_abandoned','b_checkered','b_zodiac','b_painted','b_anaglyph','b_plasma','b_erratic'];
+let INDEX=null,WALL=null,NAVGEN=0;const FILES=new Map();
+const record=(deck,stake)=>((INDEX.stakes[stake]||{}).decks||{})[deck]||null;
+const wallUrl=(deck,stake)=>'?'+new URLSearchParams({deck,stake});
+function setUrl(){history.replaceState(null,'','?'+new URLSearchParams({deck:WALL.deck,stake:WALL.stake,page:GRID.k,per:GRID.N}))}
+function go(url){history.pushState(null,'',url);route()}
+function closeWall(){GRID.fit=null;NAVGEN++;GRID.gen++;gridStop();clearTimeout(GRID.adv);RR=WALL=GRID.P=GRID.next=null;GRID.T=[];GRID.big=null;GRID.wants=0;HOV=null;status('')}
+const HEATMAP='../../#heatmap';  // the ML page's deck x stake table is the way in
+function route(){closeWall();const q=new URLSearchParams(location.search),deck=q.get('deck'),stake=q.get('stake'),num=k=>Math.max(0,parseInt(q.get(k),10)||0);
+  if(deck&&stake&&record(deck,stake))openWall(deck,stake,num('page'),num('per'));else location.replace(HEATMAP)}
+async function openWall(deck,stake,page,per){const gen=NAVGEN,rec=record(deck,stake),name=nm(deck);
+  document.title=name+', '+STAKES[stake]+' — Replay Viewer';
+  $('deck').value=deck;for(const o of $('stake').options)o.disabled=!record(deck,o.value);$('stake').value=stake;
+  $('about').textContent=name+', '+STAKES[stake]+' stake: '+rec.wins+' wins in '+rec.games+' games ('+(100*rec.wins/rec.games).toFixed(1)+'%). '+INDEX.label+', in seed order, wins and losses alike.';
+  $('ginfo2').textContent=$('gsum').textContent='';const c=$('gridc');c.getContext('2d').clearRect(0,0,c.width,c.height);status('Loading '+name+'…');
+  try{const file=INDEX.stakes[stake].file;if(!FILES.has(file)){const p=RichReplay.open('games/'+file,INDEX.stakes[stake].head);FILES.set(file,p);p.catch(()=>FILES.delete(file))}
+    const rr=await FILES.get(file);if(gen!==NAVGEN)return;RR=rr;WALL={...rr.meta.groups.find(g=>g.deck===deck),stake}}
+  catch(e){if(gen===NAVGEN)fail('Could not load the replays',e,route);return}
+  if(per>0)GRID.anchor=page*per;gridLoad(page,per>0?page*per:null)}
+$('deck').onchange=$('stake').onchange=()=>go(wallUrl($('deck').value,$('stake').value));
+addEventListener('popstate',route);
+
+async function start(){if(!location.search){location.replace(HEATMAP);return}status('Loading…');
+  const get=async f=>{const r=await fetch(f,{cache:'no-cache'});if(!r.ok)throw new Error(f+': HTTP '+r.status);return r};
+  try{const[m,j,p]=await Promise.all([get('games/index.json').then(r=>r.json()),get('sheet.json').then(r=>r.json()),get('sheet.png').then(r=>r.blob())]);await loadSheet(p,j);INDEX=m}
+  catch(e){fail('Could not load the viewer',e,start);return}
+  $('deck').replaceChildren(...DECKS.map(d=>new Option(nm(d),d)));
+  $('stake').replaceChildren(...Object.entries(STAKES).map(([s,n])=>new Option(n+(INDEX.stakes[s]?'':' – no replays yet'),s)));route()}
+
+applyLayout(localLayout({screens:SCREENS}));
+window.__viewer={GRID,get rr(){return RR},get wall(){return WALL}};  // for the console
+requestAnimationFrame(gframe);start();
+}
+</script>
+</body>
+</html>

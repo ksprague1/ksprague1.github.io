@@ -1,0 +1,170 @@
+Fonts used by replay-core.js (bitmaps generated offline, see tools/fonts/)
+=========================================================================
+
+1. Tom Thumb
+   Authors: Brian Swetland (original 3x5 font), Robey Pointer (tom-thumb.bdf, extended)
+   Source:  https://robey.lag.net/2010/01/23/tiny-monospace-font.html
+            https://robey.lag.net/downloads/tom-thumb.bdf
+   Licence: CC0 or CC-BY 3.0, at the user's choice. The source page states: "Brian has authorized his font to be
+            released under the CC0 or CC-BY 3.0 license. Therefore, this font may also be used under either CC0 or
+            CC-BY 3.0 license." (earlier: MIT). Used here under CC0; credited anyway.
+   Used for: all 3x5 text (labels, tooltips, hand names, number pops, buttons, card ranks except "10").
+   Converted with tools/fonts/bdf_to_js.py (exact BITMAP decode, no scaling).
+
+2. Tiny5
+   Author:  Stefan Schmidt (Gissio)
+   Source:  https://github.com/Gissio/font_tiny5 ; Google Fonts https://github.com/google/fonts/tree/main/ofl/tiny5
+            (file Tiny5[BLED,JITT,ROND,wdth,wght].ttf, default instance)
+   Licence: SIL Open Font License 1.1 (full text below). Reserved Font Name: none declared in the copyright line.
+   Used for: the end-of-game title, drawn at a deliberate 2x; also selectable as "TINY5" in the font toggle.
+   Converted with tools/fonts/tiny5_to_js.py (1 px = 128 font units, native size 8 px; every outline point checked
+   to lie on the 128-unit grid; winding-rule rasterisation at pixel centres; no anti-aliasing, no hinting).
+
+3. X11 misc-fixed 4x6 and 5x7
+   Authors: the X Consortium misc-fixed bitmap fonts (xorg font-misc-misc package)
+   Source:  https://gitlab.freedesktop.org/xorg/font/misc-misc (files 4x6.bdf, 5x7.bdf, COPYING)
+   Licence: public domain. Each BDF's COPYRIGHT property and the package COPYING file read:
+            "Public domain font.  Share and enjoy."
+   Used for: HUD numbers (4x6: money, blind target and any value too long for a bigger font; 5x7: hands, discards,
+            ante, round). Digits, $ , . + - X K M B E only.
+   Converted with tools/fonts/bdf_to_js.py (exact BITMAP decode, 1-bit, no scaling).
+
+4. Spleen 5x8
+   Author:  Frederic Cambus
+   Source:  https://github.com/fcambus/spleen (spleen-5x8.bdf, LICENSE)
+   Licence: BSD 2-Clause (full text below).
+   Used for: HUD score, chips and mult. Digits, $ , . + - X K M B E only.
+   Converted with tools/fonts/bdf_to_js.py (exact BITMAP decode, 1-bit, no scaling).
+
+All generated glyphs are strictly 1-bit: each pixel is the text colour or untouched. No anti-aliasing or shading.
+
+Checked but not used
+   - X11 misc-fixed 5x8 and 6x9 (public domain, same source): 6x9 digits are 5 px wide, too wide for the 13 px boxes;
+     5x8 digits match 5x7, which is one row shorter.
+   - Tamzen, Pixel Operator: not evaluated (the fonts above fit every box).
+   - "Another Tiny Pixel Font (monospace, 3x5)" by Alasse Earfalas, https://alasseearfalas.itch.io/another-tiny-pixel-font-mono-3x5
+     page states "The license on this is CC0". Not used: itch.io's download flow could not be scripted here.
+   - m5x7 / m3x6 by Daniel Linssen, https://managore.itch.io/m5x7 , https://managore.itch.io/m3x6
+     itch.io "Asset license: Creative Commons Zero v1.0 Universal" (m5x7 page; "free to use but attribution appreciated").
+     Not used for the same download reason.
+
+----- BSD 2-Clause License (Spleen) -----
+Copyright (c) 2018-2026, Frederic Cambus
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
+BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+----- SIL Open Font License 1.1 (Tiny5) -----
+Copyright 2022-2024 The Tiny5 Project Authors (https://github.com/Gissio/font_tiny5)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.

@@ -28,29 +28,6 @@
     8: "Gold",
   };
 
-  const JOKER_NAMES = {
-    drivers_license: "Driver's License",
-    steel_joker: "Steel Joker",
-    mime: "Mime",
-    mr_bones: "Mr. Bones",
-    cavendish: "Cavendish",
-    vampire: "Vampire",
-    constellation: "Constellation",
-    baseball: "Baseball Card",
-    hologram: "Hologram",
-    blueprint: "Blueprint",
-    supernova: "Supernova",
-    abstract: "Abstract Joker",
-    blue_joker: "Blue Joker",
-    hanging_chad: "Hanging Chad",
-    chaos: "Chaos the Clown",
-    fortune_teller: "Fortune Teller",
-    ice_cream: "Ice Cream",
-    popcorn: "Popcorn",
-    gros_michel: "Gros Michel",
-    green_joker: "Green Joker",
-  };
-
   function formatChips(num) {
     if (!num) return "—";
     if (num >= 1e15) return num.toExponential(2).replace("e+", "e");
@@ -90,12 +67,12 @@
   const data = window.BALATRO_DATA;
   if (!data) return;
 
-  // Index eval results by deck -> stake
-  const byDeck = {};
-  data.evalResults.forEach((row) => {
-    if (!byDeck[row.deck]) byDeck[row.deck] = {};
-    byDeck[row.deck][row.stake] = row;
-  });
+  // Everything below is the RLBalatro section of the ML page. The numbers come from tools/ensemble_stats.mjs, which
+  // lists only the stakes that have replays; the others show as pending.
+  const GOLD = 8;
+  const gold = data.stakes[GOLD];
+  const cellOf = (deck, stake) => (data.stakes[stake] ? data.stakes[stake].decks[deck] : null);
+  const winPct = (c) => (100 * c.wins) / c.games;
 
   const deckOrder = Object.keys(DECK_NAMES);
 
@@ -127,74 +104,29 @@
   const inspectorMetrics = document.getElementById("inspector-metrics");
 
   function setInspector(deck, stake) {
-    const cell = byDeck[deck] && byDeck[deck][stake];
-    if (!cell || !inspectorTitle || !inspectorMetrics) return;
-    const peak = data.bestScores[deck];
+    const cell = cellOf(deck, stake);
+    if (!inspectorTitle || !inspectorMetrics) return;
     inspectorTitle.innerHTML = `<strong>${DECK_NAMES[deck]}</strong> &middot; ${STAKE_NAMES[stake]} Stake (Stake ${stake})`;
-    inspectorMetrics.innerHTML = `
-      <span>Win Rate: <strong>${cell.win.toFixed(1)}%</strong></span>
+    inspectorMetrics.innerHTML = cell
+      ? `
+      <span>Win Rate: <strong>${winPct(cell).toFixed(1)}%</strong> (${cell.wins} of ${cell.games})</span>
       <span>Mean Ante: <strong>${cell.ante.toFixed(2)}</strong></span>
       <span>Mean Blinds: <strong>${cell.blinds.toFixed(1)}</strong></span>
-      <span>Gold Peak: <strong>${formatChips(peak)}</strong></span>
-    `;
+      <span>Best Win: <strong>${formatChips(cell.best)}</strong></span>
+    `
+      : "<span>Pending: no games from this ensemble yet</span>";
   }
 
-  const timeline = data.timeline || [];
-  const orders = data.orders || {};
-  let currentIdx = Math.max(0, timeline.length - 1);
-  let currentSortMode = "default";
   let leftMode = "hands";
   let jokerMode = "winrate";
 
-  function goldWinFor(deck) {
-    const snap = timeline[currentIdx];
-    const isFinal = currentIdx === timeline.length - 1;
-    if (isFinal || !snap || !snap.gd) {
-      return byDeck[deck][8]?.win || 0;
-    }
-    const idx = (data.deckOrder || deckOrder).indexOf(deck);
-    return idx >= 0 ? snap.gd[idx] : byDeck[deck][8]?.win || 0;
-  }
-
-  let hmCellRefs = [];
-
-  function updateHeatmapValues() {
-    if (!hmCellRefs.length) return;
-    const isFinal = currentIdx === timeline.length - 1;
-    const snap = timeline[currentIdx];
-    const finalU = timeline.length ? timeline[timeline.length - 1].u : 1;
-    const alpha = isFinal ? 1 : (snap ? snap.u / finalU : 1);
-    const whiteKpiCard = document.querySelector(".kpi-grid .kpi-card");
-    if (whiteKpiCard) {
-      whiteKpiCard.style.opacity = isFinal ? "1" : "0.45";
-      whiteKpiCard.style.transition = "opacity 0.15s ease";
-    }
-
-    hmCellRefs.forEach(({ deck, cells, bestTd }) => {
-      for (let s = 1; s <= 8; s++) {
-        const cell = byDeck[deck][s];
-        const winVal = s === 8 ? goldWinFor(deck) : cell.win * alpha;
-        const td = cells[s - 1];
-        td.style.background = cellColor(winVal);
-        td.style.opacity = !isFinal && s < 8 ? "0.4" : "1";
-        td.textContent = winVal.toFixed(0) + "%";
-      }
-      bestTd.style.opacity = isFinal ? "1" : "0.4";
-    });
-  }
-
   function renderHeatmap(sortMode) {
     if (!tbody) return;
-    currentSortMode = sortMode || currentSortMode;
     const decks = [...deckOrder];
-    if (currentSortMode === "gold") {
-      decks.sort((a, b) => (byDeck[b][8]?.win || 0) - (byDeck[a][8]?.win || 0));
-    } else if (currentSortMode === "white") {
-      decks.sort((a, b) => (byDeck[b][1]?.win || 0) - (byDeck[a][1]?.win || 0));
-    }
+    const by = sortMode === "gold" ? GOLD : sortMode === "white" ? 1 : 0;
+    if (by && data.stakes[by]) decks.sort((a, b) => winPct(cellOf(b, by)) - winPct(cellOf(a, by)));
 
     tbody.innerHTML = "";
-    hmCellRefs = [];
     decks.forEach((deck) => {
       const tr = document.createElement("tr");
       const nameTd = document.createElement("td");
@@ -202,46 +134,43 @@
       nameTd.textContent = DECK_NAMES[deck];
       tr.appendChild(nameTd);
 
-      const cells = [];
       for (let s = 1; s <= 8; s++) {
         const td = document.createElement("td");
-        td.className = "hm-cell";
-        td.style.color = "#ffffff";
-        td.setAttribute("tabindex", "0");
-        td.title = `Click to view ${DECK_NAMES[deck]} ${STAKE_NAMES[s]} Stake replays`;
+        const cell = cellOf(deck, s);
+        const label = `${DECK_NAMES[deck]}, ${STAKE_NAMES[s]} Stake`;
+        if (cell) {
+          td.className = "hm-cell";
+          td.style.background = cellColor(winPct(cell));
+          const a = document.createElement("a");
+          a.href = `replays/viewer/?deck=${encodeURIComponent(deck)}&stake=${s}`;
+          a.textContent = winPct(cell).toFixed(0) + "%";
+          a.title = `Watch the ${label} games`;
+          a.addEventListener("focus", () => setInspector(deck, s));
+          td.appendChild(a);
+        } else {
+          td.className = "hm-cell pending";
+          td.textContent = "–";
+          td.title = `${label}: pending`;
+        }
         td.addEventListener("mouseenter", () => setInspector(deck, s));
-        td.addEventListener("focus", () => setInspector(deck, s));
-        td.addEventListener("click", () => {
-          window.location.href = `replays/?deck=${encodeURIComponent(deck)}&stake=${s}`;
-        });
         tr.appendChild(td);
-        cells.push(td);
       }
 
       const bestTd = document.createElement("td");
       bestTd.className = "best-col";
-      bestTd.textContent = formatChips(data.bestScores[deck]);
+      bestTd.textContent = formatChips(gold.decks[deck].best);
       tr.appendChild(bestTd);
-
       tbody.appendChild(tr);
-      hmCellRefs.push({ deck, cells, bestTd });
     });
-    updateHeatmapValues();
   }
 
-  (function renderWhiteKpi() {
-    const val = document.getElementById("kpi-white");
-    const sub = document.getElementById("kpi-white-sub");
-    if (!val || !sub) return;
-    const pairs = deckOrder.map((d) => [d, byDeck[d][1]?.win || 0]).sort((a, b) => b[1] - a[1]);
-    const mean = pairs.reduce((acc, x) => acc + x[1], 0) / pairs.length;
-    val.textContent = `${mean.toFixed(1)}% / ${pairs[0][1].toFixed(1)}%`;
-    const top = pairs.filter((x) => x[1] === pairs[0][1]).map(([d]) => DECK_NAMES[d].replace(" Deck", ""));
-    sub.textContent = `${pairs[0][1].toFixed(1)}% on ${top.join(" & ")} (500-game greedy eval)`;
-  })();
-
   renderHeatmap("default");
-  setInspector("b_yellow", 8);
+  setInspector("b_yellow", GOLD);
+  const whiteSort = document.querySelector('[data-sort="white"]');
+  if (whiteSort && !data.stakes[1]) {
+    whiteSort.disabled = true;
+    whiteSort.title = "Pending: no White Stake games yet";
+  }
 
   document.querySelectorAll("[data-sort]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -251,194 +180,102 @@
     });
   });
 
-  function prettyName(key) {
-    if (data && data.names && data.names[key]) return data.names[key];
-    if (JOKER_NAMES[key]) return JOKER_NAMES[key];
-    return key
-      .split("_")
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(" ");
-  }
+  const prettyName = (key) => data.names[key] || key;
 
-  function formatSteps(s) {
-    if (s >= 1e9) return (s / 1e9).toFixed(2) + "B steps";
-    return (s / 1e6).toFixed(1) + "M steps";
-  }
-
-  const stepSlider = document.getElementById("step-slider");
-  const stepLabel = document.getElementById("step-label");
-  const updateLabel = document.getElementById("update-label");
   const handsEl = document.getElementById("hands-bars");
   const jokersEl = document.getElementById("jokers-bars");
   const leftTitle = document.getElementById("left-card-title");
   const leftSub = document.getElementById("left-card-sub");
+  const goldGames = `${gold.games.toLocaleString()} Gold Stake games`;
+
+  function addBar(el, name, stats, width, fill = "bar-fill") {
+    const row = document.createElement("div");
+    row.className = "bar-row";
+    row.innerHTML = `
+      <div class="bar-meta">
+        <span class="bar-name">${name}</span>
+        <span class="bar-stats">${stats}</span>
+      </div>
+      <div class="bar-track">
+        <div class="${fill}" style="width: ${Math.max(2, width)}%"></div>
+      </div>
+    `;
+    el.appendChild(row);
+  }
 
   function renderLeftCard() {
-    if (!handsEl || !timeline[currentIdx]) return;
-    const snap = timeline[currentIdx];
+    if (!handsEl) return;
     handsEl.innerHTML = "";
-
     if (leftMode === "hands") {
-      if (leftTitle) leftTitle.textContent = "Hands Played";
-      if (leftSub) leftSub.textContent = "1,000-update rolling average, ordered by final step.";
-      (orders.hands || []).forEach((h, idx) => {
-        const [share, winRate] = snap.h[idx] || [0, 0];
-        const row = document.createElement("div");
-        row.className = "bar-row";
-        row.innerHTML = `
-          <div class="bar-meta">
-            <span class="bar-name">${h}</span>
-            <span class="bar-stats">${share.toFixed(1)}% of plays &middot; ${winRate.toFixed(1)}% round win</span>
-          </div>
-          <div class="bar-track">
-            <div class="bar-fill" style="width: ${Math.max(2, share)}%"></div>
-          </div>
-        `;
-        handsEl.appendChild(row);
+      leftTitle.textContent = "Hands Played";
+      leftSub.textContent = `Share of all plays in ${goldGames}, and how many of those plays were in games it won.`;
+      const total = gold.hands.reduce((acc, [, plays]) => acc + plays, 0);
+      gold.hands.forEach(([hand, plays, inWins]) => {
+        const share = (100 * plays) / total;
+        const pct = share >= 0.1 ? share.toFixed(1) + "%" : "<0.1%";
+        addBar(handsEl, hand, `${pct} of plays &middot; ${((100 * inWins) / plays).toFixed(1)}% in won games`, share);
       });
-    } else {
-      const keys = leftMode === "tarots" ? orders.tarots || [] : orders.spectrals || [];
-      const arr = leftMode === "tarots" ? snap.t : snap.sp;
-      if (leftTitle) leftTitle.textContent = leftMode === "tarots" ? "Tarot Cards Used" : "Spectral Cards Used";
-      if (leftSub) leftSub.textContent = "Avg per game (1,000-update window), ordered by final step.";
-      const maxUsed = Math.max(0.001, ...arr.map((x) => x[0]));
-      const fmtRate = (v) => (v >= 0.1 ? v.toFixed(2) : v.toFixed(3));
-      keys.forEach((k, idx) => {
-        const [used, pack, sold] = arr[idx] || [0, 0, 0];
-        const pct = (100 * used) / maxUsed;
-        const row = document.createElement("div");
-        row.className = "bar-row";
-        row.innerHTML = `
-          <div class="bar-meta">
-            <span class="bar-name">${prettyName(k)}</span>
-            <span class="bar-stats">${fmtRate(used)}/game &middot; ${fmtRate(pack)} pack &middot; ${fmtRate(sold)} sold</span>
-          </div>
-          <div class="bar-track">
-            <div class="bar-fill" style="width: ${Math.max(2, pct)}%"></div>
-          </div>
-        `;
-        handsEl.appendChild(row);
-      });
+      return;
     }
+    const rows = gold[leftMode];
+    leftTitle.textContent = leftMode === "tarots" ? "Tarot Cards Used" : "Spectral Cards Used";
+    leftSub.textContent = `Average per game over ${goldGames}: used from the consumable slots, picked from packs, sold.`;
+    const maxUsed = Math.max(1, ...rows.map((r) => r[1]));
+    const rate = (n) => (n / gold.games >= 0.1 ? (n / gold.games).toFixed(2) : (n / gold.games).toFixed(3));
+    rows.forEach(([key, used, pack, sold]) => {
+      addBar(handsEl, prettyName(key), `${rate(used)}/game &middot; ${rate(pack)} pack &middot; ${rate(sold)} sold`, (100 * used) / maxUsed);
+    });
   }
 
+  const MIN_JOKER_GAMES = 100; // for the win-rate list
   function renderJokers() {
-    if (!jokersEl || !timeline[currentIdx]) return;
-    const snap = timeline[currentIdx];
+    if (!jokersEl) return;
     jokersEl.innerHTML = "";
-    const jNames = orders.jokers || [];
-    const indices =
-      jokerMode === "blinds"
-        ? jNames.map((_, i) => i)
-        : orders.jokerWinIdx || [];
-    const maxBlinds = Math.max(1, ...indices.map((i) => (snap.j[i] ? snap.j[i][2] : 0)));
-    indices.forEach((i) => {
-      const [runs, winRate, blinds] = snap.j[i] || [0, 0, 0];
-      const name = prettyName(jNames[i]);
-      const pctWidth = jokerMode === "blinds" ? (100 * blinds) / maxBlinds : winRate;
-      const fillClass = jokerMode === "blinds" ? "bar-fill gold" : "bar-fill emerald";
-      const statsText =
-        jokerMode === "blinds"
-          ? `${blinds.toLocaleString()} blinds &middot; ${winRate.toFixed(1)}% win`
-          : `${winRate.toFixed(1)}% win &middot; ${blinds.toLocaleString()} blinds`;
-      const row = document.createElement("div");
-      row.className = "bar-row";
-      row.innerHTML = `
-        <div class="bar-meta">
-          <span class="bar-name">${name}</span>
-          <span class="bar-stats">${statsText}</span>
-        </div>
-        <div class="bar-track">
-          <div class="${fillClass}" style="width: ${Math.max(2, pctWidth)}%"></div>
-        </div>
-      `;
-      jokersEl.appendChild(row);
+    const byBlinds = jokerMode === "blinds";
+    const rows = gold.jokers.map(([key, games, wins, blinds]) => ({ key, games, win: (100 * wins) / games, blinds }));
+    const list = byBlinds ? rows : rows.filter((r) => r.games >= MIN_JOKER_GAMES).sort((a, b) => b.win - a.win);
+    const maxBlinds = Math.max(1, ...rows.map((r) => r.blinds));
+    document.getElementById("joker-sub").textContent = byBlinds
+      ? `Blinds beaten while holding it, in ${goldGames}.`
+      : `Share of the games it was held in that were won with it still held (jokers held in ${MIN_JOKER_GAMES}+ of ${goldGames}).`;
+    list.forEach((r) => {
+      const win = `${r.win.toFixed(1)}% win`;
+      const blinds = `${r.blinds.toLocaleString()} blinds`;
+      const games = `${r.games.toLocaleString()} games`;
+      addBar(jokersEl, prettyName(r.key), [byBlinds ? blinds : win, byBlinds ? win : blinds, games].join(" &middot; "),
+        byBlinds ? (100 * r.blinds) / maxBlinds : r.win, byBlinds ? "bar-fill gold" : "bar-fill emerald");
     });
   }
 
-  function formatCount(n) {
-    if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
-    if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
-    return String(n);
-  }
-
-  function renderKpis(snap) {
-    const isFinal = currentIdx === timeline.length - 1;
-    const kpiGold = document.getElementById("kpi-gold");
-    const kpiGoldSub = document.getElementById("kpi-gold-sub");
-    const kpiBest = document.getElementById("kpi-best");
-    const kpiBestSub = document.getElementById("kpi-best-sub");
-    const kpiSteps = document.getElementById("kpi-steps");
-    const kpiStepsSub = document.getElementById("kpi-steps-sub");
-
-    if (kpiGold && kpiGoldSub) {
-      if (isFinal) {
-        const pairs = deckOrder.map((d) => [d, byDeck[d][8]?.win || 0]).sort((a, b) => b[1] - a[1]);
-        const mean = pairs.reduce((acc, x) => acc + x[1], 0) / pairs.length;
-        kpiGold.textContent = `${mean.toFixed(1)}% / ${pairs[0][1].toFixed(1)}%`;
-        kpiGoldSub.textContent =
-          pairs
-            .slice(0, 3)
-            .map(([d, w]) => `${w.toFixed(1)}% ${DECK_NAMES[d].replace(" Deck", "")}`)
-            .join(" · ") + ` (u${snap.u} greedy eval)`;
-      } else if (snap.gd && snap.gd.length) {
-        const dOrder = data.deckOrder || deckOrder;
-        const pairs = dOrder.map((d, i) => [d, snap.gd[i]]).sort((a, b) => b[1] - a[1]);
-        const mean = pairs.reduce((acc, x) => acc + x[1], 0) / pairs.length;
-        kpiGold.textContent = `${mean.toFixed(1)}% / ${pairs[0][1].toFixed(1)}%`;
-        kpiGoldSub.textContent = pairs
-          .slice(0, 3)
-          .map(([d, w]) => `${w.toFixed(1)}% ${DECK_NAMES[d].replace(" Deck", "")}`)
-          .join(" · ");
+  function renderKpis() {
+    const set = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    const short = (d) => DECK_NAMES[d].replace(" Deck", "");
+    for (const [id, stake] of [["white", 1], ["gold", GOLD]]) {
+      const st = data.stakes[stake];
+      if (!st) {
+        set(`kpi-${id}`, "Pending");
+        set(`kpi-${id}-sub`, `No ${STAKE_NAMES[stake]} Stake games from this ensemble yet`);
+        continue;
       }
+      const top = deckOrder.map((d) => [d, winPct(st.decks[d])]).sort((a, b) => b[1] - a[1]);
+      const card = document.getElementById(`kpi-${id}-card`);
+      if (card) card.hidden = false;  // stays hidden until this stake has games
+      set(`kpi-${id}`, `${winPct(st).toFixed(1)}% / ${top[0][1].toFixed(1)}%`);
+      set(`kpi-${id}-sub`, top.slice(0, 3).map(([d, w]) => `${w.toFixed(1)}% ${short(d)}`).join(" · "));
     }
-
-    if (kpiBest && kpiBestSub && snap.bs !== undefined) {
-      kpiBest.textContent = formatChips(snap.bs);
-      const bestDeck = Object.keys(data.bestScores || {}).sort((a, b) => data.bestScores[b] - data.bestScores[a])[0];
-      kpiBestSub.textContent =
-        isFinal && bestDeck
-          ? `${Math.round(data.bestScores[bestDeck]).toLocaleString()} chips on ${DECK_NAMES[bestDeck]} Gold Stake`
-          : `Peak single-run score reached by u${snap.u}`;
-    }
-
-    if (kpiSteps && kpiStepsSub) {
-      kpiSteps.textContent = formatSteps(snap.s);
-      if (snap.g !== undefined && snap.ba !== undefined) {
-        kpiStepsSub.textContent = `${formatCount(snap.g)} games · ${formatCount(snap.ba)} blinds attempted`;
-      }
-    }
+    const bestDeck = deckOrder.reduce((a, b) => (gold.decks[b].best > gold.decks[a].best ? b : a));
+    set("kpi-best", formatChips(gold.decks[bestDeck].best));
+    set("kpi-best-sub", `${Math.round(gold.decks[bestDeck].best).toLocaleString()} chips in the last round of a won ${DECK_NAMES[bestDeck]} game`);
+    set("kpi-games", gold.games.toLocaleString());
+    set("kpi-games-sub", `${gold.wins.toLocaleString()} won · ${Math.min(...deckOrder.map((d) => gold.decks[d].games))}–${Math.max(...deckOrder.map((d) => gold.decks[d].games))} per deck, each on its own seed`);
   }
 
-  function renderTimeline() {
-    if (!timeline[currentIdx]) return;
-    const snap = timeline[currentIdx];
-    if (stepLabel) stepLabel.textContent = formatSteps(snap.s);
-    if (updateLabel) updateLabel.textContent = "u" + snap.u;
-    renderKpis(snap);
-    updateHeatmapValues();
-    renderLeftCard();
-    renderJokers();
-  }
-
-  if (stepSlider && timeline.length > 0) {
-    stepSlider.max = String(timeline.length - 1);
-    stepSlider.value = String(currentIdx);
-    let rafPending = false;
-    stepSlider.addEventListener("input", () => {
-      currentIdx = Number(stepSlider.value);
-      if (!rafPending) {
-        rafPending = true;
-        requestAnimationFrame(() => {
-          rafPending = false;
-          renderTimeline();
-        });
-      }
-    });
-  }
-
-  renderTimeline();
+  renderKpis();
+  renderLeftCard();
+  renderJokers();
 
   document.querySelectorAll("[data-left-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {

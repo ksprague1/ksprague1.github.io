@@ -1,0 +1,72 @@
+{
+ "label": "129l_soup19 + 136i_soup20 ensemble",
+ "description": "Agent: 129l_soup19 (generalist) and 136i_soup20 (four-of-a-kind specialist) playing together as a value-weighted log-prob ensemble. Held-out benchmark seeds, wins and losses alike.",
+ "stakes": {
+  "8": {
+   "file": "test10k_129l_136i.stake8.rich",
+   "head": 141667,
+   "decks": {
+    "b_red": {
+     "games": 667,
+     "wins": 459
+    },
+    "b_blue": {
+     "games": 667,
+     "wins": 522
+    },
+    "b_yellow": {
+     "games": 667,
+     "wins": 542
+    },
+    "b_green": {
+     "games": 667,
+     "wins": 424
+    },
+    "b_black": {
+     "games": 667,
+     "wins": 218
+    },
+    "b_magic": {
+     "games": 667,
+     "wins": 455
+    },
+    "b_nebula": {
+     "games": 667,
+     "wins": 345
+    },
+    "b_ghost": {
+     "games": 667,
+     "wins": 483
+    },
+    "b_abandoned": {
+     "games": 667,
+     "wins": 450
+    },
+    "b_checkered": {
+     "games": 667,
+     "wins": 454
+    },
+    "b_zodiac": {
+     "games": 666,
+     "wins": 468
+    },
+    "b_painted": {
+     "games": 666,
+     "wins": 448
+    },
+    "b_anaglyph": {
+     "games": 666,
+     "wins": 395
+    },
+    "b_plasma": {
+     "games": 666,
+     "wins": 373
+    },
+    "b_erratic": {
+     "games": 666,
+     "wins": 396
+    }
+   }
+  }
+ }
+}

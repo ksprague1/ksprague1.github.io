@@ -485,11 +485,31 @@ h2 {
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
+.hm-cell a {
+  display: block;
+  margin: -7px -6px;
+  padding: 7px 6px;
+  border-radius: inherit;
+  color: #ffffff;
+}
+.hm-cell.pending {
+  background: transparent;
+  color: var(--text-dim);
+  cursor: default;
+}
+.seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .hm-cell:hover {
   transform: scale(1.06);
   outline: 2px solid var(--text);
   z-index: 2;
   position: relative;
+}
+.hm-cell.pending:hover {
+  transform: none;
+  outline: none;
 }
 
 .heatmap-inspector {
