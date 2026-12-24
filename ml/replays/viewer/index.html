@@ -236,9 +236,9 @@ function gridCheckDone(){if(!$('autoadv').checked||!RR)return;for(const T of GRI
   if(GRID.k>=gridCount()-1)return;const gen=GRID.gen;clearTimeout(GRID.adv);GRID.adv=setTimeout(()=>{if(GRID.gen===gen&&$('autoadv').checked)gridLoad(GRID.k+1)},1000)}
 function gridPlay(on){GRID.playing=on;$('playb').textContent=on?'PAUSE':'PLAY';if(on)GRID.T.forEach(gloop);else gridStop()}
 function tileXY(i){const L=GRID.lay;return{x:(i%L.cols)*(L.tw+L.g),y:Math.floor(i/L.cols)*(L.th+L.g)}}
-function gridSummary(){const T=GRID.T,w=T.filter(t=>t.win).length,ma=T.reduce((s,t)=>s+t.ante,0)/T.length,a=GRID.k*GRID.N,n=Math.min(GRID.N,WALL.n-a);
+function gridSummary(){const T=GRID.T,w=T.filter(t=>t.win).length,ma=T.reduce((s,t)=>s+Math.max(0,t.ante-1),0)/T.length,a=GRID.k*GRID.N,n=Math.min(GRID.N,WALL.n-a);
   $('ginfo2').textContent='Page '+GRID.k+' of '+(gridCount()-1)+' · games '+(a+1)+'–'+(a+n)+' of '+WALL.n;
-  $('gsum').textContent='This page: wins '+w+' / '+n+', mean final ante '+ma.toFixed(2)}
+  $('gsum').textContent='This page: wins '+w+' / '+n+', mean antes beaten '+ma.toFixed(2)}
 function drawLabel(T){const L=GRID.lay,c=$('gridc'),x=c.getContext('2d'),p=tileXY(T.i),fs=Math.round(12*L.r);x.fillStyle='#10151c';x.fillRect(p.x,p.y+SH*L.D,L.tw,L.th-SH*L.D);
   x.font=fs+'px system-ui,sans-serif';x.textBaseline='top';const s=seedOf(T.k)+' ';x.fillStyle='#c9c4b4';x.fillText(s,p.x,p.y+SH*L.D+Math.round(2*L.r));
   x.fillStyle=T.win?'#4f9bff':'#ff5a5a';x.font='600 '+fs+'px system-ui,sans-serif';x.fillText(T.win?'WIN':'LOSS',p.x+x.measureText(s).width+2,p.y+SH*L.D+Math.round(2*L.r))}

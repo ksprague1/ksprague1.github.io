@@ -110,7 +110,7 @@
     inspectorMetrics.innerHTML = cell
       ? `
       <span>Win Rate: <strong>${winPct(cell).toFixed(1)}%</strong> (${cell.wins} of ${cell.games})</span>
-      <span>Mean Ante: <strong>${cell.ante.toFixed(2)}</strong></span>
+      <span>Mean Antes Beaten: <strong>${(cell.ante - 1).toFixed(2)}</strong></span>
       <span>Mean Blinds: <strong>${cell.blinds.toFixed(1)}</strong></span>
       <span>Best Win: <strong>${formatChips(cell.best)}</strong></span>
     `
