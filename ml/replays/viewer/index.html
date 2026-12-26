@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Replay Viewer — Kyle Sprague</title>
-<meta name="description" content="Watch a Balatro-playing agent's games, many tables at a time, in the browser.">
+<meta name="description" content="Watch an ensemble of specialist policies play Balatro, many tables at a time, in the browser.">
 <link rel="icon" href="data:,">
 <!-- Replays are added with tools/regroup_rich.mjs, sprite edits with tools/publish_viewer_sheet.py. -->
 <style>
@@ -113,7 +113,8 @@ function layoutStep(i,snap,lift=[]){const s=G.steps[i],A=s.state.areas,seen=new 
     if(!o){const from=a==='hand'||sl||a==='pack_cards'?dk:p;o={id,x:from.x,y:from.y,tx:from.x,ty:from.y,sx:from.x,sy:from.y,moving:false,dy:0};OBJ.set(id,o);if(a==='hand'&&!snap){o.face='back';o.drawn=fresh}}
     o.card=s.state.cards[id];o.area=a;o.z=a==='hand'?1:0;moveTo(o,p.x,p.y-(lift.includes(id)?2:0),a==='hand'&&o.x===dk.x&&o.y===dk.y?(fresh++)*GAP.stagger:0,snap);if(o.drawn!=null){animFlip(o,'front',spd(),o.drawn*GAP.stagger/spd()+adur('move',spd()));o.drawn=null}})}
   for(const[id,o]of OBJ)if(!seen.has(id)&&!o.inPlay){if(snap)OBJ.delete(id);else{o.gone=true;o.z=3;if(s.state.areas.deck.includes(id)){animFlip(o,'back',spd());moveTo(o,dk.x,dk.y)}else{const fl=o.area==='hand'&&o.card&&o.card.card;if(fl)animFlip(o,'back',spd());moveTo(o,SW+2,dk.y,fl?adur('flip',spd())*spd():0)}}}}
-const seedOf=k=>(RR.meta.seed_scheme||'').replace(/\{k:04d\}/,String(k).padStart(4,'0'));
+// `seed_letter_o`: the seeds are written with the letter O for every 0 of the number, as the game's seed box does
+const seedOf=k=>(RR.meta.seed_scheme||'').replace(/\{k:04d\}/,()=>{const n=String(k).padStart(4,'0');return RR.meta.seed_letter_o?n.replaceAll('0','O'):n});
 // A game is decoded as it plays: `need(i)` makes steps 0..i available (spare time normally decodes further ahead), and
 // keeps what is derived from them: the pack open at each step and the best score. G.n is its length, from the file's index.
 function prepGame(src,n,k){Object.assign(G,{k,src,n,steps:src.steps,i:0,packAt:[],pack:null,best:0,deck:WALL.deck})}

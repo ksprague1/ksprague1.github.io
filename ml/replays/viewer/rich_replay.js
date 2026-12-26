@@ -332,7 +332,8 @@ class RichReplay {
   /** From the whole file in memory. */
   static async fromBytes(bytes) {
     const rr = await RichReplay.parseHeader(bytes, async () => bytes);
-    rr.blockOf = async (k) => bytes.subarray(rr.base + rr.offs[k], rr.base + rr.offs[k + 1]);
+    rr.range = async (a, b) => bytes.subarray(a, b);
+    rr.blockOf = (k) => rr.range(rr.base + rr.offs[k], rr.base + rr.offs[k + 1]);
     return rr;
   }
   /** From a URL, by HTTP Range. A server that ignores Range (200) sends the whole file once, which is then kept. */
